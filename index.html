@@ -87,10 +87,7 @@ body{font-family:Manrope,system-ui,sans-serif}.brand,h1{font-family:Unbounded,Ma
     <button class="btn secondary" id="googleConnect" style="width:100%;margin-top:14px">Вибрати з Google Диска</button>
     <div class="muted small" id="googleStatus" style="margin-top:8px"></div>
     <div class="drive-list" id="driveList"></div>
-    <div class="section-label">або посилання</div>
-    <input class="field" id="videoUrl" placeholder="Посилання Google Drive або прямий .mp4">
-    <input class="field" id="videoName" placeholder="Назва відео" style="margin-top:9px">
-    <div class="modal-actions"><button class="btn secondary" id="createCancel">Скасувати</button><button class="btn" id="createRoomBtn">Створити кімнату</button></div>
+    <div class="modal-actions"><button class="btn secondary" id="createCancel">Скасувати</button><button class="btn" id="createRoomBtn" disabled>Створити кімнату</button></div>
   </div>
 </div>
 
@@ -119,7 +116,19 @@ const uid = (()=>{let x=localStorage.getItem("watch_uid");if(!x){x=crypto.random
 let profile = JSON.parse(localStorage.getItem("watch_profile")||'{"nick":"","avatar":""}');
 let lobby=null, roomChannel=null, room=null, isHost=false, peers={}, messages=[], selectedVideo=null, googleToken=null, controlsTimer=null, suppress=false, pendingResume=0, roomTitle="Перегляд", changingVideo=false;
 const player=$("player");
-function toast(t){$("toast").textContent=t;$("toast").classList.remove("hidden");clearTimeout(toast.t);toast.t=setTimeout(()=>$("toast").classList.add("hidden"),2600)}
+
+// WebRTC P2P config (STUN only; TURN потрібний при строгому NAT)
+const RTC_CONFIG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }] };
+const CHUNK_SIZE = 64 * 1024; // 64 KB
+const MAX_BUFFERED = 4 * 1024 * 1024; // 4 MB
+const LOW_BUFFERED = 1 * 1024 * 1024; // 1 MB
+let rtcPeers = new Map(); // remoteUid -> { pc, dc, sending, cancel }
+let hostFileBlob = null;
+let hostFileMeta = null;
+let currentObjectUrl = null;
+let recvState = { meta: null, chunks: [], received: 0, transferId: 0 };
+
+function toast(t){$("toast").textContent=t;$("toast").classList.remove("hidden");clearTimeout(toast.t);toast.t=setTimeout(()=>$("toast").classList.add("hidden"),3000)}
 function avatarHTML(p,small=false){return safeImg(p?.avatar)?`<img class="avatar ${small?"sm":""}" src="${p.avatar}" alt="">`:`<span class="avatar ${small?"sm":""}">${esc((p?.nick||"?").slice(0,1).toUpperCase())}</span>`}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function safeImg(a){return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(a||"")?a:""}
@@ -127,6 +136,7 @@ function myProfile(){return {uid,nick:profile.nick||"Гість",avatar:profile.
 function showModal(id){$(id).classList.remove("hidden")}
 function hideModal(id){$(id).classList.add("hidden")}
 function formatTime(n){if(!Number.isFinite(n))return"00:00";n=Math.max(0,Math.floor(n));return `${String(Math.floor(n/60)).padStart(2,"0")}:${String(n%60).padStart(2,"0")}`}
+function setBufferBanner(text){$("bufferBanner").textContent=text||"";$("bufferBanner").classList.toggle("hidden",!text)}
 function saveProfile(){localStorage.setItem("watch_profile",JSON.stringify(profile));$("headerNick").textContent=profile.nick||"Профіль";$("headerAvatar").outerHTML=profile.avatar?`<img class="avatar" id="headerAvatar" src="${profile.avatar}" alt="">`:`<span class="avatar" id="headerAvatar">${esc((profile.nick||"?")[0].toUpperCase())}</span>`}
 function openProfile(){ $("nickInput").value=profile.nick||"";$("avatarPreview").src=profile.avatar||"";showModal("profileModal")}
 $("profileOpen").onclick=openProfile;
@@ -151,25 +161,18 @@ function renderRooms(){
 }
 ensureLobby();
 
-$("createOpen").onclick=()=>{if(!profile.nick)return openProfile();changingVideo=false;selectedVideo=null;$("videoUrl").value="";$("videoName").value="";$("driveList").innerHTML="";showModal("createModal")};
+$("createOpen").onclick=()=>{if(!profile.nick)return openProfile();changingVideo=false;selectedVideo=null;$("createRoomBtn").disabled=true;$("driveList").innerHTML="";$("googleStatus").textContent="";showModal("createModal")};
 $("createCancel").onclick=()=>hideModal("createModal");
-const driveUrl=id=>`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media&key=${GOOGLE_API_KEY}`;
-function parseDrive(url){
- let m=url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/)||url.match(/[?&]id=([a-zA-Z0-9_-]+)/)||url.match(/\/uc\?[^#]*id=([a-zA-Z0-9_-]+)/);
- if(m)return {id:m[1],url:driveUrl(m[1])};
- return {id:null,url};
-}
-function chooseVideo(url,name){selectedVideo={url,name:name||"Спільне відео"};$("videoUrl").value=url;$("videoName").value=selectedVideo.name;toast("Відео вибрано.")}
 
 async function loadDriveFiles(){
  $("googleStatus").textContent="Завантаження відеофайлів…";
  const q=encodeURIComponent("mimeType contains 'video/' and trashed=false");
  const res=await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&pageSize=50&orderBy=name&fields=files(id,name,mimeType,size)`,{
-  headers:{Authorization:"Bearer "+googleToken,"X-Goog-Api-Key":GOOGLE_API_KEY}
+  headers:{Authorization:"Bearer "+googleToken}
  });
  const data=await res.json().catch(()=>({}));
  if(!res.ok)throw new Error(data.error?.message||`Google Drive API: ${res.status}`);
- $("driveList").innerHTML=(data.files||[]).map(f=>`<button class="drive-item" data-id="${esc(f.id)}" data-name="${esc(f.name)}"><span>▶ ${esc(f.name)}</span><span class="muted small">Вибрати</span></button>`).join("")||'<div class="muted small" style="padding:12px">Відеофайлів не знайдено.</div>';
+ $("driveList").innerHTML=(data.files||[]).map(f=>`<button class="drive-item" data-id="${esc(f.id)}" data-name="${esc(f.name)}" data-mime="${esc(f.mimeType||"video/mp4")}" data-size="${esc(f.size||"0")}"><span>▶ ${esc(f.name)}</span><span class="muted small">Вибрати</span></button>`).join("")||'<div class="muted small" style="padding:12px">Відеофайлів не знайдено.</div>';
  $("googleStatus").textContent="Оберіть відео зі списку.";
 }
 $("googleConnect").onclick=()=>{
@@ -181,15 +184,189 @@ $("googleConnect").onclick=()=>{
   try{await loadDriveFiles()}catch(err){$("googleStatus").textContent=err.message}
  }}).requestAccessToken();
 };
-$("driveList").onclick=e=>{const b=e.target.closest("[data-id]");if(b)chooseVideo(`https://drive.google.com/file/d/${b.dataset.id}/view`,b.dataset.name)};
-$("createRoomBtn").onclick=async()=>{
- const raw=$("videoUrl").value.trim(),name=$("videoName").value.trim();if(!raw)return toast("Додайте посилання або виберіть відео.");
- const parsed=parseDrive(raw);const v={url:parsed.url,name:name||selectedVideo?.name||"Спільне відео",id:parsed.id};
- if(!/^https?:\/\//i.test(v.url))return toast("Потрібне коректне http/https посилання.");
- hideModal("createModal");if(changingVideo){room.video=v;loadVideo(v);send("sync",{type:"video",video:v,title:roomTitle});changingVideo=false;trackLobby();toast("Відео змінено для всіх.")}else await createRoom(v);
+$("driveList").onclick=e=>{
+ const b=e.target.closest("[data-id]");
+ if(!b)return;
+ selectedVideo={id:b.dataset.id,name:b.dataset.name||"Спільне відео",mime:b.dataset.mime||"video/mp4",size:Number(b.dataset.size)||0};
+ $("createRoomBtn").disabled=false;
+ $("googleStatus").textContent=`Вибрано: ${selectedVideo.name}`;
+ toast("Відео вибрано.");
 };
+
+async function downloadDriveFile(v){
+ if(!googleToken)throw new Error("Потрібна авторизація Google організатора.");
+ setBufferBanner("Завантаження з Google Drive…");
+ const res=await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(v.id)}?alt=media`,{
+  headers:{Authorization:"Bearer "+googleToken}
+ });
+ if(!res.ok)throw new Error(`Не вдалося завантажити відео (${res.status}).`);
+ const blob=await res.blob();
+ setBufferBanner("");
+ return blob;
+}
+
+$("createRoomBtn").onclick=async()=>{
+ if(!selectedVideo)return toast("Оберіть відео з Google Диска.");
+ const v={...selectedVideo};
+ $("createRoomBtn").disabled=true;
+ try{
+  const blob=await downloadDriveFile(v);
+  hostFileBlob=blob;
+  hostFileMeta={id:v.id,name:v.name,type:blob.type||v.mime||"video/mp4",size:blob.size,transferId:Date.now()};
+  hideModal("createModal");
+  if(changingVideo){
+   room.video={id:v.id,name:v.name};
+   setPlayerBlob(hostFileBlob,hostFileMeta.name);
+   send("sync",{type:"video",video:room.video,title:roomTitle});
+   broadcastVideoToAllPeers();
+   changingVideo=false;
+   trackLobby();
+   toast("Відео змінено та передається учасникам.");
+  }else{
+   await createRoom({id:v.id,name:v.name});
+  }
+ }catch(err){
+  setBufferBanner("");
+  $("createRoomBtn").disabled=false;
+  toast(err.message||"Помилка завантаження файлу.");
+ }
+};
+
+function setPlayerBlob(blob,name){
+ if(currentObjectUrl)URL.revokeObjectURL(currentObjectUrl);
+ currentObjectUrl=URL.createObjectURL(blob);
+ player.dataset.src=currentObjectUrl;
+ player.src=currentObjectUrl;
+ player.load();
+ $("playGate").classList.remove("hidden");
+ $("roomTitle").textContent=roomTitle||name||"Перегляд";
+}
+
 function makeCode(){return Math.random().toString(36).slice(2,8).toUpperCase()}
 async function createRoom(video){if(!sb)return toast("Supabase ще не налаштований.");const code=makeCode();room={code,video};roomTitle="Спільний перегляд";isHost=true;await enterRoom();}
+
+// ===== WebRTC P2P Signaling & DataChannel =====
+function closePeer(remoteUid){
+ const entry=rtcPeers.get(remoteUid);
+ if(!entry)return;
+ entry.cancel=true;
+ try{entry.dc?.close()}catch{}
+ try{entry.pc?.close()}catch{}
+ rtcPeers.delete(remoteUid);
+}
+function closeAllPeers(){
+ for(const id of [...rtcPeers.keys()])closePeer(id);
+}
+function createPeerConnection(remoteUid){
+ closePeer(remoteUid);
+ const pc=new RTCPeerConnection(RTC_CONFIG);
+ const entry={pc,dc:null,sending:false,cancel:false};
+ rtcPeers.set(remoteUid,entry);
+
+ pc.onicecandidate=e=>{
+  if(e.candidate)send("webrtc",{type:"ice",to:remoteUid,from:uid,candidate:e.candidate});
+ };
+ pc.onconnectionstatechange=()=>{
+  if(pc.connectionState==="failed"){
+   setBufferBanner("WebRTC не зміг з'єднатися (NAT). Потрібен TURN-сервер.");
+   toast("Помилка P2P через NAT: потрібен TURN.");
+  }
+ };
+ return entry;
+}
+
+async function hostConnectToGuest(remoteUid){
+ if(!isHost)return;
+ const entry=createPeerConnection(remoteUid);
+ const dc=entry.pc.createDataChannel("video-p2p",{ordered:true});
+ dc.binaryType="arraybuffer";
+ dc.bufferedAmountLowThreshold=LOW_BUFFERED;
+ entry.dc=dc;
+ dc.onopen=()=>{if(hostFileBlob&&hostFileMeta)sendFileToPeer(remoteUid)};
+ const offer=await entry.pc.createOffer();
+ await entry.pc.setLocalDescription(offer);
+ await send("webrtc",{type:"offer",to:remoteUid,from:uid,sdp:entry.pc.localDescription});
+}
+
+async function sendFileToPeer(remoteUid){
+ const entry=rtcPeers.get(remoteUid);
+ if(!entry||!entry.dc||entry.dc.readyState!=="open"||!hostFileBlob||!hostFileMeta)return;
+ entry.cancel=false;
+ entry.sending=true;
+ const dc=entry.dc;
+ const meta={...hostFileMeta,transferId:Date.now()};
+ dc.send(JSON.stringify({type:"meta",...meta}));
+ let offset=0;
+ while(offset<hostFileBlob.size){
+  if(entry.cancel||dc.readyState!=="open")break;
+  if(dc.bufferedAmount>MAX_BUFFERED){
+   await new Promise(resolve=>{
+    const onLow=()=>{dc.removeEventListener("bufferedamountlow",onLow);resolve()};
+    dc.addEventListener("bufferedamountlow",onLow);
+   });
+  }
+  const slice=hostFileBlob.slice(offset,offset+CHUNK_SIZE);
+  const buf=await slice.arrayBuffer();
+  try{dc.send(buf)}catch{break}
+  offset+=buf.byteLength;
+ }
+ if(!entry.cancel&&dc.readyState==="open"){
+  dc.send(JSON.stringify({type:"done",transferId:meta.transferId}));
+ }
+ entry.sending=false;
+}
+
+function broadcastVideoToAllPeers(){
+ for(const [remoteUid,entry] of rtcPeers.entries()){
+  if(entry.dc?.readyState==="open")sendFileToPeer(remoteUid);
+ }
+}
+
+function handleGuestDataChannel(dc){
+ dc.binaryType="arraybuffer";
+ dc.onmessage=e=>{
+  if(typeof e.data==="string"){
+   const msg=JSON.parse(e.data);
+   if(msg.type==="meta"){
+    recvState={meta:msg,chunks:[],received:0,transferId:msg.transferId};
+    setBufferBanner(`Отримання відео: 0%`);
+   }else if(msg.type==="done"&&recvState.meta&&msg.transferId===recvState.transferId){
+    const blob=new Blob(recvState.chunks,{type:recvState.meta.type||"video/mp4"});
+    recvState.chunks=[];
+    setBufferBanner("");
+    room.video={id:recvState.meta.id,name:recvState.meta.name};
+    setPlayerBlob(blob,recvState.meta.name);
+    toast("Відео отримано.");
+   }
+  }else{
+   if(!recvState.meta)return;
+   recvState.chunks.push(e.data);
+   recvState.received+=e.data.byteLength;
+   const pct=recvState.meta.size?Math.min(99,Math.floor(recvState.received/recvState.meta.size*100)):0;
+   setBufferBanner(`Отримання відео: ${pct}%`);
+  }
+ };
+}
+
+async function handleWebRTC(p){
+ if(!p||p.to!==uid)return;
+ if(p.type==="request"&&isHost){
+  await hostConnectToGuest(p.from);
+ }else if(p.type==="offer"&&!isHost){
+  const entry=createPeerConnection(p.from);
+  entry.pc.ondatachannel=e=>handleGuestDataChannel(e.channel);
+  await entry.pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+  const answer=await entry.pc.createAnswer();
+  await entry.pc.setLocalDescription(answer);
+  await send("webrtc",{type:"answer",to:p.from,from:uid,sdp:entry.pc.localDescription});
+ }else if(p.type==="answer"&&isHost){
+  const entry=rtcPeers.get(p.from);
+  if(entry)await entry.pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
+ }else if(p.type==="ice"){
+  const entry=rtcPeers.get(p.from);
+  if(entry&&p.candidate)try{await entry.pc.addIceCandidate(new RTCIceCandidate(p.candidate))}catch{}
+ }
+}
 
 async function enterRoom(){
  if(!sb)return toast("Додайте ключі Supabase у файлі.");
@@ -198,42 +375,54 @@ async function enterRoom(){
  roomChannel=sb.channel("watch:room:"+room.code,{config:{presence:{key:uid}}});
  roomChannel.on("broadcast",{event:"sync"},({payload})=>handleSync(payload));
  roomChannel.on("broadcast",{event:"chat"},({payload})=>handleChat(payload));
- roomChannel.on("broadcast",{event:"state_request"},async({payload})=>{if(isHost)await send("sync",{type:"state",video:room.video,title:roomTitle,time:player.currentTime||0,paused:player.paused})});
+ roomChannel.on("broadcast",{event:"webrtc"},({payload})=>handleWebRTC(payload));
+ roomChannel.on("broadcast",{event:"state_request"},async()=>{if(isHost)await send("sync",{type:"state",video:room.video,title:roomTitle,time:player.currentTime||0,paused:player.paused})});
  roomChannel.on("presence",{event:"sync"},renderPeople);
- roomChannel.on("presence",{event:"join"},renderPeople);
- roomChannel.on("presence",{event:"leave"},renderPeople);
+ roomChannel.on("presence",{event:"join"},({key})=>{renderPeople();if(isHost&&key&&key!==uid)hostConnectToGuest(key)});
+ roomChannel.on("presence",{event:"leave"},({key})=>{renderPeople();if(key)closePeer(key)});
  roomChannel.subscribe(async status=>{
-  if(status==="SUBSCRIBED"){await trackRoom();if(!isHost)await send("state_request",{uid});loadVideo(room.video,true)}
+  if(status==="SUBSCRIBED"){
+   await trackRoom();
+   if(isHost&&hostFileBlob){
+    setPlayerBlob(hostFileBlob,room.video.name);
+   }else{
+    await send("state_request",{uid});
+    setBufferBanner("Очікування P2P-з'єднання з організатором…");
+    const hostPeer=presenceList(roomChannel).find(p=>p.host&&p.uid!==uid);
+    if(hostPeer)await send("webrtc",{type:"request",to:hostPeer.uid,from:uid});
+   }
+  }
  });
- const key="watch_last_"+(room.video.id||room.video.url);pendingResume=isHost?Number(localStorage.getItem(key)||0):0;
+ const key="watch_last_"+(room.video.id||room.video.name||"");pendingResume=isHost?Number(localStorage.getItem(key)||0):0;
  if(pendingResume>15){$("resumeText").textContent=`Ви зупинилися на ${formatTime(pendingResume)}.`;showModal("resumeModal")}
 }
-async function trackRoom(){if(roomChannel)await roomChannel.track({...myProfile(),joined:Date.now()})}
+async function trackRoom(){if(roomChannel)await roomChannel.track({...myProfile(),host:isHost,joined:Date.now()})}
 async function send(event,payload){if(roomChannel)await roomChannel.send({type:"broadcast",event,payload})}
-async function leaveRoom(){if(roomChannel){await roomChannel.untrack();await sb.removeChannel(roomChannel);roomChannel=null}room=null;isHost=false;player.pause();player.removeAttribute("src");delete player.dataset.src;hideModal("resumeModal");player.load();$("room").classList.add("hidden");$("home").classList.remove("hidden");if(lobby)await trackLobby()}
+async function leaveRoom(){
+ closeAllPeers();
+ if(roomChannel){await roomChannel.untrack();await sb.removeChannel(roomChannel);roomChannel=null}
+ room=null;isHost=false;hostFileBlob=null;hostFileMeta=null;setBufferBanner("");
+ if(currentObjectUrl){URL.revokeObjectURL(currentObjectUrl);currentObjectUrl=null}
+ player.pause();player.removeAttribute("src");delete player.dataset.src;hideModal("resumeModal");player.load();
+ $("room").classList.add("hidden");$("home").classList.remove("hidden");if(lobby)await trackLobby();
+}
 $("leaveRoom").onclick=leaveRoom;
-$("changeVideo").onclick=()=>{if(!isHost)return toast("Змінити відео може організатор.");changingVideo=true;selectedVideo=null;$("videoUrl").value="";$("videoName").value="";$("driveList").innerHTML="";showModal("createModal")};
+$("changeVideo").onclick=()=>{if(!isHost)return toast("Змінити відео може організатор.");changingVideo=true;selectedVideo=null;$("createRoomBtn").disabled=true;$("driveList").innerHTML="";$("googleStatus").textContent="";showModal("createModal")};
 async function joinRoom(code){
  code=String(code||"").trim().toUpperCase();if(!/^[A-Z0-9]{4,8}$/.test(code))return toast("Перевір код кімнати.");
  if(!sb)return toast("Supabase ще не налаштований.");
- if(room)await leaveRoom();room={code,video:{url:"",name:"Відео"}};isHost=false;roomTitle="Спільний перегляд";await enterRoom();
+ if(room)await leaveRoom();room={code,video:{id:"",name:"Відео"}};isHost=false;roomTitle="Спільний перегляд";await enterRoom();
 }
 $("joinCode").onclick=()=>joinRoom($("roomCodeInput").value);
 $("roomCodeInput").addEventListener("keydown",e=>{if(e.key==="Enter")joinRoom(e.target.value)});
-function loadVideo(v,initial=false){
- if(!v?.url)return;
- const changed=player.dataset.src!==v.url;
- room.video=v;
- if(changed){player.dataset.src=v.url;player.src=v.url;player.load();$("playGate").classList.remove("hidden")}
- $("roomTitle").textContent=roomTitle||v.name||"Перегляд";
-}
+
 function whenReady(fn){if(player.readyState>=1)fn();else player.addEventListener("loadedmetadata",fn,{once:true})}
 function follow(p){whenReady(()=>{if(Math.abs(player.currentTime-p.time)>1.5)syncTo(p.time);if(p.paused)player.pause();else if($("playGate").classList.contains("hidden")&&player.paused)player.play().catch(()=>$("playGate").classList.remove("hidden"))})}
 setInterval(()=>{if(isHost&&roomChannel)send("sync",{type:"tick",time:player.currentTime||0,paused:player.paused})},5000);
-player.addEventListener("error",()=>{if(player.getAttribute("src"))toast("Відео не відкривається. Перевірте доступ за посиланням і формат (MP4).")});
+player.addEventListener("error",()=>{if(player.getAttribute("src"))toast("Відео не відкривається. Перевірте формат (MP4).")});
 function handleSync(p){
  if(!p)return;
- if(p.type==="state"||p.type==="tick"){if(!isHost){if(p.video){roomTitle=p.title||roomTitle;loadVideo(p.video)}follow(p)}return}
+ if(p.type==="state"||p.type==="tick"){if(!isHost){if(p.title){roomTitle=p.title;$("roomTitle").textContent=roomTitle}follow(p)}return}
  if(p.type==="play"||p.type==="pause"||p.type==="seek"){
   if(isHost)return;const target=Number(p.time)||0;
   if(Math.abs((player.currentTime||0)-target)>1.5){suppress=true;try{player.currentTime=target}catch{}setTimeout(()=>suppress=false,350)}
@@ -243,7 +432,7 @@ function handleSync(p){
  if(p.type==="buffer"){$("bufferBanner").textContent=p.active?`${p.nick||"Учасник"} підвантажує…`:"";$("bufferBanner").classList.toggle("hidden",!p.active);if(p.active&&!player.paused)player.pause();if(!p.active&&p.resume){if(Number.isFinite(p.time))syncTo(p.time);player.play().catch(()=>{})}}
  if(p.type==="force")syncTo(p.time);
  if(p.type==="title"){roomTitle=p.title;$("roomTitle").textContent=roomTitle}
- if(p.type==="video"){room.video=p.video;roomTitle=p.title||roomTitle;loadVideo(p.video);$("playGate").classList.remove("hidden")}
+ if(p.type==="video"){room.video=p.video;roomTitle=p.title||roomTitle;$("roomTitle").textContent=roomTitle;$("playGate").classList.remove("hidden")}
 }
 function handleChat(p){if(!p)return;if(p.type==="new"){messages.push(p.message);renderMessages()}if(p.type==="edit"){const m=messages.find(x=>x.id===p.id);if(m){m.text=p.text;renderMessages()}}}
 function renderMessages(){
@@ -257,14 +446,14 @@ function broadcastPlayback(type){if(suppress||!roomChannel||!isHost)return;send(
 player.addEventListener("play",()=>{if(!suppress)broadcastPlayback("play");$("playPause").textContent="Ⅱ"});
 player.addEventListener("pause",()=>{if(!suppress)broadcastPlayback("pause");$("playPause").textContent="▶"});
 player.addEventListener("seeked",()=>{if(!suppress&&isHost)broadcastPlayback("seek")});
-player.addEventListener("timeupdate",()=>{$("currentTime").textContent=formatTime(player.currentTime);$("duration").textContent=formatTime(player.duration);if(Number.isFinite(player.duration))$("seek").value=player.currentTime/player.duration*1000; if(room?.video)localStorage.setItem("watch_last_"+(room.video.id||room.video.url),String(Math.floor(player.currentTime||0)))});
+player.addEventListener("timeupdate",()=>{$("currentTime").textContent=formatTime(player.currentTime);$("duration").textContent=formatTime(player.duration);if(Number.isFinite(player.duration))$("seek").value=player.currentTime/player.duration*1000; if(room?.video)localStorage.setItem("watch_last_"+(room.video.id||room.video.name||""),String(Math.floor(player.currentTime||0)))});
 player.addEventListener("waiting",()=>{if(isHost)send("sync",{type:"buffer",active:true,nick:myProfile().nick})});
 player.addEventListener("playing",()=>{if(isHost)send("sync",{type:"buffer",active:false,resume:true,time:player.currentTime||0})});
 $("playPause").onclick=()=>player.paused?player.play().catch(()=>toast("Натисніть «Почати перегляд».")):player.pause();
 $("back10").onclick=()=>{player.currentTime=Math.max(0,player.currentTime-10)};
 $("forward10").onclick=()=>{player.currentTime=Math.min(player.duration||Infinity,player.currentTime+10)};
 $("seek").oninput=e=>{if(Number.isFinite(player.duration))player.currentTime=player.duration*Number(e.target.value)/1000};
-$("startWatching").onclick=async()=>{if(!room?.video?.url){send("state_request",{uid});return toast("Чекаємо на організатора.")}$("playGate").classList.add("hidden");try{await player.play();if(!isHost)send("state_request",{uid})}catch{$("playGate").classList.remove("hidden");toast("Не вдалося запустити відео.")}};
+$("startWatching").onclick=async()=>{if(!player.getAttribute("src")){send("state_request",{uid});return toast("Чекаємо відео від організатора.")}$("playGate").classList.add("hidden");try{await player.play();if(!isHost)send("state_request",{uid})}catch{$("playGate").classList.remove("hidden");toast("Не вдалося запустити відео.")}};
 $("resumeNo").onclick=()=>hideModal("resumeModal");
 $("resumeYes").onclick=()=>{const t=pendingResume;whenReady(()=>player.currentTime=t);hideModal("resumeModal")};
 $("syncNow").onclick=()=>{if(!roomChannel)return;if(player.readyState<1||!$("playGate").classList.contains("hidden"))return toast("Спочатку почніть перегляд.");send("sync",{type:"force",time:player.currentTime||0});toast("Синхронізовано.")};
@@ -275,7 +464,7 @@ $("fullscreen").onclick=()=>{const el=$("videoWrap");if(document.fullscreenEleme
 function showControls(){ $("videoWrap").classList.remove("controls-hidden");clearTimeout(controlsTimer);controlsTimer=setTimeout(()=>$("videoWrap").classList.add("controls-hidden"),3500)}
 $("videoWrap").addEventListener("mousemove",showControls);$("videoWrap").addEventListener("touchstart",showControls,{passive:true});showControls();
 document.addEventListener("keydown",e=>{if($("room").classList.contains("hidden")||/INPUT|TEXTAREA/.test(document.activeElement.tagName)||$("profileModal").classList.contains("hidden")===false)return;if(e.key.toLowerCase()==="f")return $("fullscreen").click();if(!isHost)return;if(e.code==="Space"){e.preventDefault();$("playPause").click()}if(e.key==="ArrowLeft"){player.currentTime=Math.max(0,player.currentTime-10)}if(e.key==="ArrowRight"){player.currentTime=Math.min(player.duration||Infinity,player.currentTime+10)}});
-window.addEventListener("beforeunload",()=>{if(roomChannel)roomChannel.untrack();if(lobby)lobby.untrack()});
+window.addEventListener("beforeunload",()=>{closeAllPeers();if(roomChannel)roomChannel.untrack();if(lobby)lobby.untrack()});
 const invite=new URLSearchParams(location.search).get("room");if(invite){setTimeout(()=>joinRoom(invite),500)}
 })();
 </script>
