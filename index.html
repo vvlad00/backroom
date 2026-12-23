@@ -11,7 +11,25 @@
 :root{color-scheme:dark;--bg:#000;--panel:#0e0e0e;--panel2:#1a1a1a;--line:#2e2e2e;--muted:#999;--white:#f5f5f7;--accent:#fff;--danger:#fff}
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:var(--bg);color:var(--white);font:15px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}button,input{font:inherit}button{cursor:pointer;color:inherit;border:0}button:disabled{opacity:.4;cursor:not-allowed}.hidden{display:none!important}.muted{color:var(--muted)}.small{font-size:12px}.brand{font-size:25px;font-weight:800;letter-spacing:-1.5px}.brand span{color:#777}.btn{background:#f2f2f3;color:#09090b;border-radius:12px;padding:12px 16px;font-weight:700}.btn.secondary{background:var(--panel2);color:var(--white);border:1px solid var(--line)}.btn.ghost{background:transparent;color:var(--white);border:1px solid var(--line)}.iconbtn{width:40px;height:40px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);font-size:17px}.field{width:100%;background:#0e0e0e;border:1px solid var(--line);border-radius:12px;padding:13px 14px;color:var(--white);outline:none}.field:focus{border-color:#777}.topbar{height:68px;padding:0 24px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}.top-actions{display:flex;align-items:center;gap:10px}.avatar{width:34px;height:34px;border-radius:50%;object-fit:cover;background:#333;display:inline-grid;place-items:center;font-weight:700}.avatar.sm{width:28px;height:28px}.avatar.lg{width:72px;height:72px}.profile-btn{display:flex;align-items:center;gap:9px;background:transparent;padding:5px 9px;border:1px solid var(--line);border-radius:14px}.screen{min-height:calc(100dvh - 68px)}#home{max-width:780px;margin:0 auto;padding:64px 24px}.welcome{margin-bottom:36px}.welcome h1{font-size:34px;letter-spacing:-1.4px;margin:0 0 8px}.section-label{font-size:11px;letter-spacing:1.5px;color:var(--muted);font-weight:800;margin:26px 0 12px}.room-card{background:#0e0e0e;border:1px solid #2e2e2e;border-radius:18px;padding:18px;display:flex;align-items:center;justify-content:space-between;gap:16px}.room-card h3{margin:0 0 5px;font-size:16px}.online-dot{display:inline-block;width:7px;height:7px;background:#fff;border-radius:50%;margin-right:7px;box-shadow:0 0 10px #fff}.home-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}.join-row{display:flex;gap:9px}.join-row .field{min-width:0}.empty{border:1px dashed #2e2e2e;border-radius:16px;padding:24px;color:var(--muted);text-align:center}.modal-backdrop{position:fixed;inset:0;background:#000b;display:grid;place-items:center;padding:18px;z-index:20}.modal{width:min(480px,100%);background:#0e0e0e;border:1px solid #2e2e2e;border-radius:20px;padding:22px;box-shadow:0 24px 90px #0009}.modal h2{margin:0 0 6px;font-size:21px}.modal .field{margin-top:12px}.modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}.avatar-pick{display:flex;align-items:center;gap:14px;margin:18px 0}.file-label{display:inline-flex;align-items:center;padding:10px 13px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;cursor:pointer}.file-label input{display:none}
 #room{height:calc(100dvh - 68px);display:grid;grid-template-columns:minmax(0,1fr) 360px;overflow:hidden}.room-main{min-width:0;display:flex;flex-direction:column;padding:16px 18px 18px;gap:12px}.room-toolbar{display:flex;align-items:center;gap:10px;min-height:40px}.room-toolbar .spacer{flex:1}.room-title{font-weight:700;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}.video-wrap{position:relative;flex:1;min-height:0;background:#000;border-radius:16px;overflow:hidden;display:grid;place-items:center}.video-wrap video{width:100%;height:100%;object-fit:contain;background:#000}.video-overlay{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:18px;background:linear-gradient(#0006,transparent 25%,transparent 65%,#000a);opacity:1;transition:opacity .3s}.video-wrap.controls-hidden .video-overlay{opacity:0;pointer-events:none}.center-controls{display:flex;align-items:center;justify-content:center;gap:18px;flex:1}.control{width:48px;height:48px;border-radius:50%;background:#0e0e0ed9;border:1px solid #ffffff35;font-size:18px}.control.main{width:60px;height:60px;background:#fff;color:#08080a;font-size:22px}.timeline{display:flex;align-items:center;gap:10px;font-size:12px}.timeline input{flex:1;accent-color:#fff}.play-gate{position:absolute;inset:0;background:#0009;display:grid;place-items:center;z-index:3}.buffer-banner{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:#000d;border:1px solid #444;border-radius:20px;padding:8px 14px;font-size:13px;z-index:4;white-space:nowrap}.chat{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:#0e0e0e}.chat-head{height:62px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}.people{display:flex;align-items:center}.people .avatar{margin-left:-7px;border:2px solid #0e0e0e}.people .avatar:first-child{margin-left:0}.chat-messages{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:15px}.message{display:flex;gap:9px;align-items:flex-start}.message-body{min-width:0;flex:1}.message-meta{display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:4px}.message-text{white-space:pre-wrap;overflow-wrap:anywhere;color:#e8e8eb}.message-tools{opacity:0;margin-left:auto}.message:hover .message-tools{opacity:1}.message-tools button{background:none;color:var(--muted);font-size:12px}.chat-compose{padding:12px;border-top:1px solid var(--line);display:flex;gap:8px;padding-bottom:max(12px,env(safe-area-inset-bottom))}.chat-compose .field{min-width:0}.chat-compose button{width:46px;flex:none;border-radius:12px;background:#f2f2f3;color:#08080a;font-size:18px}.watch-overlay{position:fixed;inset:0;background:#000b;z-index:15;display:grid;place-items:center;padding:20px}.watch-card{background:#0e0e0e;border:1px solid #2e2e2e;border-radius:20px;padding:28px;text-align:center;width:min(360px,100%)}.watch-card h2{margin:0 0 8px}.watch-card p{color:var(--muted);margin:0 0 20px}.drive-list{max-height:240px;overflow:auto;margin-top:12px}.drive-item{width:100%;text-align:left;padding:12px;border-bottom:1px solid var(--line);background:transparent;display:flex;justify-content:space-between;gap:10px}.drive-item:hover{background:#222}.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#eee;color:#111;padding:10px 16px;border-radius:12px;z-index:50;font-size:13px;box-shadow:0 8px 30px #0008}
-@media(max-width:899px){.topbar{height:58px;padding:0 14px}.screen{min-height:calc(100dvh - 58px)}#home{padding:42px 18px}.welcome h1{font-size:29px}#room{height:calc(100dvh - 58px);display:flex;flex-direction:column;overflow:auto}.room-main{padding:10px 10px 0;gap:8px;flex:none}.room-toolbar{min-height:38px}.room-title{max-width:38vw}.video-wrap{width:100%;aspect-ratio:16/9;flex:none;min-height:0;max-height:42vh}.chat{border-left:0;flex:1;min-height:220px;border-top:1px solid var(--line)}.chat-head{height:48px}.chat-messages{min-height:90px;padding:12px}.home-actions{grid-template-columns:1fr}.video-overlay{padding:10px}.control{width:42px;height:42px}.control.main{width:52px;height:52px}}
+@media(max-width:899px){
+  .topbar{position:fixed;top:0;left:0;right:0;height:54px;padding:0 14px;z-index:30;background:var(--bg)}
+  .screen{min-height:calc(100dvh - 54px);padding-top:54px}
+  #home{padding:64px 18px 42px}
+  .welcome h1{font-size:29px}
+  #room{position:fixed;top:54px;left:0;right:0;bottom:0;display:flex;flex-direction:column;overflow:hidden}
+  .room-main{position:sticky;top:0;z-index:20;background:var(--bg);padding:8px 8px 4px;gap:8px;flex:none}
+  .room-toolbar{min-height:38px}
+  .room-title{max-width:38vw}
+  .video-wrap{width:100%;aspect-ratio:16/9;flex:none;min-height:0;max-height:36vh}
+  .chat{flex:1;min-height:0;border-left:0;border-top:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+  .chat-head{height:48px;flex:none}
+  .chat-messages{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px}
+  .chat-compose{flex:none;background:var(--panel)}
+  .home-actions{grid-template-columns:1fr}
+  .video-overlay{padding:10px}
+  .control{width:42px;height:42px}
+  .control.main{width:52px;height:52px}
+}
 @media(max-width:390px){.room-main{padding-left:7px;padding-right:7px}.iconbtn{width:36px;height:36px}.room-toolbar{gap:6px}.room-title{max-width:30vw}.topbar{padding:0 10px}}
 body{font-family:Manrope,system-ui,sans-serif}.brand,h1{font-family:Unbounded,Manrope,sans-serif}.brand{font-size:19px;letter-spacing:-.5px}.brand span{color:var(--accent)}
 .btn,.control.main,.chat-compose button{background:var(--accent);color:#000}.btn.secondary{background:var(--panel2);color:var(--white)}.btn.ghost{background:transparent;color:var(--white)}
@@ -20,9 +38,9 @@ body{font-family:Manrope,system-ui,sans-serif}.brand,h1{font-family:Unbounded,Ma
 .iconbtn{display:grid;place-items:center;flex:none}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.timeline input{accent-color:var(--accent)}
 .message-tools{opacity:.7}.guest .center-controls,.guest #changeVideo{visibility:hidden}.guest #seek{pointer-events:none}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media(min-width:900px){#home{padding-top:12vh}#room{grid-template-columns:minmax(0,1fr) minmax(300px,380px)}}
-@media(max-width:899px){.field{font-size:16px}#room{overflow:hidden}.chat{min-height:0}.iconbtn{width:42px;height:42px}.room-main{padding-bottom:4px}}
+@media(max-width:899px){.field{font-size:16px}.iconbtn{width:42px;height:42px}}
 @media(max-width:390px){.iconbtn{width:38px;height:38px}#leaveRoom{font-size:0}#leaveRoom::before{content:"←";font-size:18px}}
-@media(orientation:landscape) and (max-height:500px){.topbar{display:none}#room{height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) 250px}.room-main{flex:1;min-height:0;padding:6px}.video-wrap{flex:1;aspect-ratio:auto;max-height:none}.chat{border-left:1px solid var(--line);border-top:0}}
+@media(orientation:landscape) and (max-height:500px){.topbar{display:none}#room{top:0;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) 250px}.room-main{flex:1;min-height:0;padding:6px}.video-wrap{flex:1;aspect-ratio:auto;max-height:none}.chat{border-left:1px solid var(--line);border-top:0}}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Unbounded:wght@600&display=swap">
 </head>
@@ -96,7 +114,6 @@ body{font-family:Manrope,system-ui,sans-serif}.brand,h1{font-family:Unbounded,Ma
 </div>
 <div id="toast" class="toast hidden"></div>
 
-<!-- Налаштування watch.: тестові значення збережені; замініть лише якщо підключаєте власні сервіси -->
 <script>
 const SUPABASE_URL = "https://jlszeoxhcneebfrqbxbr.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_C_tWtamsAi5PW-1LmqL1eA__uzRBMeC";
@@ -114,15 +131,23 @@ const sbReady = !cfg(SUPABASE_URL) && !cfg(SUPABASE_ANON_KEY) && window.supabase
 const sb = sbReady ? window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{realtime:{params:{eventsPerSecond:20}}}) : null;
 const uid = (()=>{let x=localStorage.getItem("watch_uid");if(!x){x=crypto.randomUUID();localStorage.setItem("watch_uid",x)}return x})();
 let profile = JSON.parse(localStorage.getItem("watch_profile")||'{"nick":"","avatar":""}');
-let lobby=null, roomChannel=null, room=null, isHost=false, peers={}, messages=[], selectedVideo=null, googleToken=null, controlsTimer=null, suppress=false, pendingResume=0, roomTitle="Перегляд", changingVideo=false;
+let lobby=null, roomChannel=null, room=null, isHost=false, peers={}, messages=[], selectedVideo=null, googleToken=localStorage.getItem("watch_gtoken")||null, controlsTimer=null, suppress=false, pendingResume=0, roomTitle="Перегляд", changingVideo=false;
 const player=$("player");
 
-// WebRTC P2P config (STUN only; TURN потрібний при строгому NAT)
-const RTC_CONFIG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }] };
-const CHUNK_SIZE = 64 * 1024; // 64 KB
-const MAX_BUFFERED = 4 * 1024 * 1024; // 4 MB
-const LOW_BUFFERED = 1 * 1024 * 1024; // 1 MB
-let rtcPeers = new Map(); // remoteUid -> { pc, dc, sending, cancel }
+// WebRTC P2P config (STUN + Metered.ca TURN)
+const RTC_CONFIG = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun.relay.metered.ca:80" },
+    { urls: "turn:global.relay.metered.ca:80", username: "YOUR_METERED_USERNAME", credential: "YOUR_METERED_CREDENTIAL" },
+    { urls: "turn:global.relay.metered.ca:443", username: "YOUR_METERED_USERNAME", credential: "YOUR_METERED_CREDENTIAL" },
+    { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "YOUR_METERED_USERNAME", credential: "YOUR_METERED_CREDENTIAL" }
+  ]
+};
+const CHUNK_SIZE = 64 * 1024;
+const MAX_BUFFERED = 4 * 1024 * 1024;
+const LOW_BUFFERED = 1 * 1024 * 1024;
+let rtcPeers = new Map();
 let hostFileBlob = null;
 let hostFileMeta = null;
 let currentObjectUrl = null;
@@ -178,9 +203,14 @@ async function loadDriveFiles(){
 $("googleConnect").onclick=()=>{
  if(cfg(GOOGLE_CLIENT_ID)||cfg(GOOGLE_API_KEY))return toast("Перевірте Google API Key та Client ID у файлі.");
  if(!window.google?.accounts?.oauth2)return toast("Google Identity Services ще завантажується.");
- google.accounts.oauth2.initTokenClient({client_id:GOOGLE_CLIENT_ID,scope:"https://www.googleapis.com/auth/drive.readonly",callback:async res=>{
+ if(googleToken){
+  loadDriveFiles().catch(()=>{localStorage.removeItem("watch_gtoken");googleToken=null;$("googleConnect").onclick()});
+  return;
+ }
+ google.accounts.oauth2.initTokenClient({client_id:GOOGLE_CLIENT_ID,scope:"https://www.googleapis.com/auth/drive.readonly",prompt:"",callback:async res=>{
   if(!res.access_token){$("googleStatus").textContent="Вхід у Google не завершено.";return}
   googleToken=res.access_token;
+  localStorage.setItem("watch_gtoken",googleToken);
   try{await loadDriveFiles()}catch(err){$("googleStatus").textContent=err.message}
  }}).requestAccessToken();
 };
@@ -193,42 +223,54 @@ $("driveList").onclick=e=>{
  toast("Відео вибрано.");
 };
 
-async function downloadDriveFile(v){
- if(!googleToken)throw new Error("Потрібна авторизація Google організатора.");
- setBufferBanner("Завантаження з Google Drive…");
- const res=await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(v.id)}?alt=media`,{
-  headers:{Authorization:"Bearer "+googleToken}
- });
- if(!res.ok)throw new Error(`Не вдалося завантажити відео (${res.status}).`);
- const blob=await res.blob();
- setBufferBanner("");
- return blob;
+async function startHostDriveStream(v){
+ if(!googleToken)return toast("Потрібна авторизація Google організатора.");
+ setBufferBanner("Завантаження з Google Drive: 0%");
+ try{
+  const res=await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(v.id)}?alt=media`,{
+   headers:{Authorization:"Bearer "+googleToken}
+  });
+  if(!res.ok)throw new Error(`Помилка Drive (${res.status})`);
+  const total=Number(res.headers.get("content-length"))||v.size||0;
+  let blob;
+  if(!res.body||!total){
+   blob=await res.blob();
+  }else{
+   const reader=res.body.getReader();
+   const chunks=[];let loaded=0;
+   while(true){
+    const {done,value}=await reader.read();
+    if(done)break;
+    chunks.push(value);
+    loaded+=value.byteLength;
+    setBufferBanner(`Завантаження з Google Drive: ${Math.min(99,Math.floor(loaded/total*100))}%`);
+   }
+   blob=new Blob(chunks,{type:res.headers.get("content-type")||v.mime||"video/mp4"});
+  }
+  hostFileBlob=blob;
+  hostFileMeta={id:v.id,name:v.name,type:blob.type||v.mime||"video/mp4",size:blob.size,transferId:Date.now()};
+  setPlayerBlob(hostFileBlob,hostFileMeta.name);
+  setBufferBanner("");
+  broadcastVideoToAllPeers();
+ }catch(err){
+  setBufferBanner("");
+  toast(err.message||"Помилка завантаження файлу.");
+ }
 }
 
 $("createRoomBtn").onclick=async()=>{
  if(!selectedVideo)return toast("Оберіть відео з Google Диска.");
  const v={...selectedVideo};
- $("createRoomBtn").disabled=true;
- try{
-  const blob=await downloadDriveFile(v);
-  hostFileBlob=blob;
-  hostFileMeta={id:v.id,name:v.name,type:blob.type||v.mime||"video/mp4",size:blob.size,transferId:Date.now()};
-  hideModal("createModal");
-  if(changingVideo){
-   room.video={id:v.id,name:v.name};
-   setPlayerBlob(hostFileBlob,hostFileMeta.name);
-   send("sync",{type:"video",video:room.video,title:roomTitle});
-   broadcastVideoToAllPeers();
-   changingVideo=false;
-   trackLobby();
-   toast("Відео змінено та передається учасникам.");
-  }else{
-   await createRoom({id:v.id,name:v.name});
-  }
- }catch(err){
-  setBufferBanner("");
-  $("createRoomBtn").disabled=false;
-  toast(err.message||"Помилка завантаження файлу.");
+ hideModal("createModal");
+ if(changingVideo){
+  room.video={id:v.id,name:v.name};
+  send("sync",{type:"video",video:room.video,title:roomTitle});
+  changingVideo=false;
+  trackLobby();
+  startHostDriveStream(v);
+ }else{
+  await createRoom({id:v.id,name:v.name});
+  startHostDriveStream(v);
  }
 };
 
@@ -245,7 +287,6 @@ function setPlayerBlob(blob,name){
 function makeCode(){return Math.random().toString(36).slice(2,8).toUpperCase()}
 async function createRoom(video){if(!sb)return toast("Supabase ще не налаштований.");const code=makeCode();room={code,video};roomTitle="Спільний перегляд";isHost=true;await enterRoom();}
 
-// ===== WebRTC P2P Signaling & DataChannel =====
 function closePeer(remoteUid){
  const entry=rtcPeers.get(remoteUid);
  if(!entry)return;
@@ -254,18 +295,13 @@ function closePeer(remoteUid){
  try{entry.pc?.close()}catch{}
  rtcPeers.delete(remoteUid);
 }
-function closeAllPeers(){
- for(const id of [...rtcPeers.keys()])closePeer(id);
-}
+function closeAllPeers(){for(const id of [...rtcPeers.keys()])closePeer(id)}
 function createPeerConnection(remoteUid){
  closePeer(remoteUid);
  const pc=new RTCPeerConnection(RTC_CONFIG);
  const entry={pc,dc:null,sending:false,cancel:false};
  rtcPeers.set(remoteUid,entry);
-
- pc.onicecandidate=e=>{
-  if(e.candidate)send("webrtc",{type:"ice",to:remoteUid,from:uid,candidate:e.candidate});
- };
+ pc.onicecandidate=e=>{if(e.candidate)send("webrtc",{type:"ice",to:remoteUid,from:uid,candidate:e.candidate})};
  pc.onconnectionstatechange=()=>{
   if(pc.connectionState==="failed"){
    setBufferBanner("WebRTC не зміг з'єднатися (NAT). Потрібен TURN-сервер.");
@@ -291,8 +327,7 @@ async function hostConnectToGuest(remoteUid){
 async function sendFileToPeer(remoteUid){
  const entry=rtcPeers.get(remoteUid);
  if(!entry||!entry.dc||entry.dc.readyState!=="open"||!hostFileBlob||!hostFileMeta)return;
- entry.cancel=false;
- entry.sending=true;
+ entry.cancel=false;entry.sending=true;
  const dc=entry.dc;
  const meta={...hostFileMeta,transferId:Date.now()};
  dc.send(JSON.stringify({type:"meta",...meta}));
@@ -300,19 +335,13 @@ async function sendFileToPeer(remoteUid){
  while(offset<hostFileBlob.size){
   if(entry.cancel||dc.readyState!=="open")break;
   if(dc.bufferedAmount>MAX_BUFFERED){
-   await new Promise(resolve=>{
-    const onLow=()=>{dc.removeEventListener("bufferedamountlow",onLow);resolve()};
-    dc.addEventListener("bufferedamountlow",onLow);
-   });
+   await new Promise(resolve=>{const onLow=()=>{dc.removeEventListener("bufferedamountlow",onLow);resolve()};dc.addEventListener("bufferedamountlow",onLow)});
   }
-  const slice=hostFileBlob.slice(offset,offset+CHUNK_SIZE);
-  const buf=await slice.arrayBuffer();
+  const buf=await hostFileBlob.slice(offset,offset+CHUNK_SIZE).arrayBuffer();
   try{dc.send(buf)}catch{break}
   offset+=buf.byteLength;
  }
- if(!entry.cancel&&dc.readyState==="open"){
-  dc.send(JSON.stringify({type:"done",transferId:meta.transferId}));
- }
+ if(!entry.cancel&&dc.readyState==="open")dc.send(JSON.stringify({type:"done",transferId:meta.transferId}));
  entry.sending=false;
 }
 
@@ -327,13 +356,10 @@ function handleGuestDataChannel(dc){
  dc.onmessage=e=>{
   if(typeof e.data==="string"){
    const msg=JSON.parse(e.data);
-   if(msg.type==="meta"){
-    recvState={meta:msg,chunks:[],received:0,transferId:msg.transferId};
-    setBufferBanner(`Отримання відео: 0%`);
-   }else if(msg.type==="done"&&recvState.meta&&msg.transferId===recvState.transferId){
+   if(msg.type==="meta"){recvState={meta:msg,chunks:[],received:0,transferId:msg.transferId};setBufferBanner("Отримання відео: 0%")}
+   else if(msg.type==="done"&&recvState.meta&&msg.transferId===recvState.transferId){
     const blob=new Blob(recvState.chunks,{type:recvState.meta.type||"video/mp4"});
-    recvState.chunks=[];
-    setBufferBanner("");
+    recvState.chunks=[];setBufferBanner("");
     room.video={id:recvState.meta.id,name:recvState.meta.name};
     setPlayerBlob(blob,recvState.meta.name);
     toast("Відео отримано.");
@@ -342,17 +368,15 @@ function handleGuestDataChannel(dc){
    if(!recvState.meta)return;
    recvState.chunks.push(e.data);
    recvState.received+=e.data.byteLength;
-   const pct=recvState.meta.size?Math.min(99,Math.floor(recvState.received/recvState.meta.size*100)):0;
-   setBufferBanner(`Отримання відео: ${pct}%`);
+   setBufferBanner(`Отримання відео: ${recvState.meta.size?Math.min(99,Math.floor(recvState.received/recvState.meta.size*100)):0}%`);
   }
  };
 }
 
 async function handleWebRTC(p){
  if(!p||p.to!==uid)return;
- if(p.type==="request"&&isHost){
-  await hostConnectToGuest(p.from);
- }else if(p.type==="offer"&&!isHost){
+ if(p.type==="request"&&isHost)await hostConnectToGuest(p.from);
+ else if(p.type==="offer"&&!isHost){
   const entry=createPeerConnection(p.from);
   entry.pc.ondatachannel=e=>handleGuestDataChannel(e.channel);
   await entry.pc.setRemoteDescription(new RTCSessionDescription(p.sdp));
@@ -383,9 +407,8 @@ async function enterRoom(){
  roomChannel.subscribe(async status=>{
   if(status==="SUBSCRIBED"){
    await trackRoom();
-   if(isHost&&hostFileBlob){
-    setPlayerBlob(hostFileBlob,room.video.name);
-   }else{
+   if(isHost&&hostFileBlob)setPlayerBlob(hostFileBlob,room.video.name);
+   else if(!isHost){
     await send("state_request",{uid});
     setBufferBanner("Очікування P2P-з'єднання з організатором…");
     const hostPeer=presenceList(roomChannel).find(p=>p.host&&p.uid!==uid);
