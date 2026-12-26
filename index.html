@@ -133,6 +133,86 @@ const uid = (()=>{let x=localStorage.getItem("watch_uid");if(!x){x=crypto.random
 let profile = JSON.parse(localStorage.getItem("watch_profile")||'{"nick":"","avatar":""}');
 let lobby=null, roomChannel=null, room=null, isHost=false, peers={}, messages=[], selectedVideo=null, googleToken=localStorage.getItem("watch_gtoken")||null, controlsTimer=null, suppress=false, pendingResume=0, roomTitle="Перегляд", changingVideo=false;
 const player=$("player");
+const ROOM_RANGE_BLOCK_SIZE=1024*1024,ROOM_RANGE_PACKET_SIZE=64*1024;
+const roomRangeRequests=new Map();
+let roomIncomingRange=null,roomMediaMeta=null,roomWorkerReady=null;
+
+async function ensureRoomWorker(){
+ if(roomWorkerReady)return roomWorkerReady;
+ roomWorkerReady=(async()=>{
+  if(!isSecureContext||!navigator.serviceWorker)throw new Error("Range-прототип потребує HTTPS або localhost та Service Worker.");
+  if(!navigator.storage?.getDirectory)throw new Error("Цей браузер не підтримує OPFS; відео не завантажуватиметься в Blob як fallback.");
+  const swUrl=new URL("./sw.js",location.href);
+  const swScope=new URL("./",location.href).pathname;
+  await navigator.serviceWorker.register(swUrl.href,{scope:swScope});
+  await navigator.serviceWorker.ready;
+  if(!navigator.serviceWorker.controller){
+   if(!sessionStorage.getItem("bekrum-range-sw-reload")){sessionStorage.setItem("bekrum-range-sw-reload","1");location.reload();return new Promise(()=>{})}
+   throw new Error("Service Worker не контролює вкладку. Оновіть сторінку.");
+  }
+  const ping=()=>new Promise(resolve=>{const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();resolve(false)},2500);channel.port1.onmessage=event=>{clearTimeout(timer);channel.port1.close();resolve(event.data?.type==="ROOM_RANGE_PONG"&&event.data.build==="range-room-2")};navigator.serviceWorker.controller.postMessage({type:"ROOM_RANGE_PING"},[channel.port2])});
+  if(!await ping()){
+   await new Promise(resolve=>{const timer=setTimeout(done,5000);function done(){clearTimeout(timer);navigator.serviceWorker.removeEventListener("controllerchange",done);resolve()}navigator.serviceWorker.addEventListener("controllerchange",done,{once:true})});
+   if(!navigator.serviceWorker.controller||!await ping())throw new Error("Не вдалося активувати новий Range Service Worker; оновіть сторінку.");
+  }
+  sessionStorage.removeItem("bekrum-range-sw-reload");
+ })();
+ return roomWorkerReady;
+}
+function openRoomRangeDb(){return new Promise((resolve,reject)=>{const req=indexedDB.open("bekrum-range-prototype",2);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains("media"))db.createObjectStore("media",{keyPath:"id"});if(!db.objectStoreNames.contains("blocks"))db.createObjectStore("blocks",{keyPath:["mediaId","index"]})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error("Не вдалося відкрити OPFS індекс"))})}
+async function saveRoomMedia(meta){const db=await openRoomRangeDb();try{await new Promise((resolve,reject)=>{const tx=db.transaction("media","readwrite");tx.objectStore("media").put(meta);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error("Не вдалося зберегти метадані відео"))})}finally{db.close()}}
+async function removeRoomMedia(mediaId){const controller=navigator.serviceWorker.controller;if(controller)controller.postMessage({type:"ROOM_RANGE_PURGE",mediaId});}
+function setRoomRangeSource(meta){roomMediaMeta=meta;player.pause();const src=new URL(`./room-media/${encodeURIComponent(meta.id)}`,location.href).href;player.dataset.src=src;player.src=src;player.load();$("playGate").classList.remove("hidden");$("roomTitle").textContent=roomTitle||meta.name||"Перегляд"}
+async function configureGuestRangeMedia(video){
+ if(isHost||!video)return;
+ const size=Number(video.size),mediaId=video.mediaKey;
+ if(!mediaId||!Number.isSafeInteger(size)||size<1)throw new Error("Хост не надіслав коректні Range-метадані відео.");
+ if(roomMediaMeta&&roomMediaMeta.id===mediaId&&roomMediaMeta.size===size&&player.getAttribute("src"))return;
+ await ensureRoomWorker();
+ if(roomMediaMeta?.id&&roomMediaMeta.id!==mediaId)removeRoomMedia(roomMediaMeta.id);
+ const meta={id:mediaId,roomCode:room.code,driveId:video.id,name:video.name,size,type:video.mime||"video/mp4",blockSize:ROOM_RANGE_BLOCK_SIZE,ready:true};
+ await saveRoomMedia(meta);setRoomRangeSource(meta);
+}
+
+navigator.serviceWorker?.addEventListener("message",event=>{
+ const message=event.data,port=event.ports?.[0];
+ if(message?.type!=="ROOM_RANGE_GET"||!port)return;
+ const abortController=new AbortController();
+ port.onmessage=event=>{if(event.data?.type==="cancel")abortController.abort()};
+ (async()=>{
+  try{
+   if(isHost){
+    if(!roomMediaMeta||message.mediaId!==roomMediaMeta.id||!googleToken)throw new Error("Хост не має авторизованого Drive-джерела для цього діапазону.");
+    const start=message.start,end=message.end;let result=null,lastError=null;
+    for(let attempt=0;attempt<3&&!result;attempt++){
+     try{
+      if(abortController.signal.aborted)throw new DOMException("Range скасовано після перемотування","AbortError");
+      const response=await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(roomMediaMeta.driveId)}?alt=media`,{headers:{Authorization:"Bearer "+googleToken,Range:`bytes=${start}-${end}`},cache:"no-store",signal:abortController.signal});
+      const expected=`bytes ${start}-${end}/${roomMediaMeta.size}`;
+      if(response.status!==206||response.headers.get("Content-Range")!==expected)throw new Error(`Drive Range відповів ${response.status}, Content-Range=${response.headers.get("Content-Range")||"відсутній"}, очікував ${expected}.`);
+      const bytes=await response.arrayBuffer();if(bytes.byteLength!==end-start+1)throw new Error(`Drive повернув ${bytes.byteLength} байт замість ${end-start+1}.`);result=bytes;
+     }catch(error){lastError=error;if(error.name==="AbortError")throw error}
+    }
+    if(!result)throw lastError||new Error("Drive Range не вдалося отримати після повторів.");
+    port.postMessage({ok:true,bytes:result},[result]);
+   }else await requestRoomRangeFromHost(message,port,abortController.signal);
+  }catch(error){try{port.postMessage({ok:false,name:error.name||"Error",error:error.message||String(error)})}catch{}}
+ })();
+});
+async function requestRoomRangeFromHost(message,port,signal){
+ const deadline=Date.now()+20000;let entry=null;
+ while(Date.now()<deadline){if(signal?.aborted)throw new DOMException("Range request cancelled","AbortError");entry=[...rtcPeers.values()].find(item=>item.dc?.readyState==="open");if(entry)break;await new Promise(resolve=>setTimeout(resolve,150))}
+ if(!entry)throw new Error("Немає відкритого WebRTC DataChannel до хоста.");
+ const requestId=crypto.randomUUID();
+ const cancel=()=>{const pending=roomRangeRequests.get(requestId);if(!pending)return;clearTimeout(pending.timer);roomRangeRequests.delete(requestId);try{entry.dc.send(JSON.stringify({type:"range:cancel",requestId}))}catch{}};
+ const timer=setTimeout(()=>{cancel();try{port.postMessage({ok:false,error:"WebRTC Range timed out."})}catch{}},40000);
+ roomRangeRequests.set(requestId,{port,timer,entry,message});
+ signal?.addEventListener("abort",cancel,{once:true});
+ const ratio=Number.isFinite(player.duration)&&player.duration>0?player.currentTime/player.duration:0;
+ const priority=Math.abs(message.start-ratio*message.size);
+ try{entry.dc.send(JSON.stringify({type:"range:req",requestId,mediaId:message.mediaId,index:message.index,start:message.start,end:message.end,priority}))}
+ catch(error){clearTimeout(timer);roomRangeRequests.delete(requestId);signal?.removeEventListener("abort",cancel);throw error}
+}
 
 // WebRTC P2P config (STUN + Metered.ca TURN)
 const RTC_CONFIG = {
@@ -144,14 +224,9 @@ const RTC_CONFIG = {
     { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "YOUR_METERED_USERNAME", credential: "YOUR_METERED_CREDENTIAL" }
   ]
 };
-const CHUNK_SIZE = 64 * 1024;
 const MAX_BUFFERED = 4 * 1024 * 1024;
 const LOW_BUFFERED = 1 * 1024 * 1024;
 let rtcPeers = new Map();
-let hostFileBlob = null;
-let hostFileMeta = null;
-let currentObjectUrl = null;
-let recvState = { meta: null, chunks: [], received: 0, transferId: 0 };
 
 function toast(t){$("toast").textContent=t;$("toast").classList.remove("hidden");clearTimeout(toast.t);toast.t=setTimeout(()=>$("toast").classList.add("hidden"),3000)}
 function avatarHTML(p,small=false){return safeImg(p?.avatar)?`<img class="avatar ${small?"sm":""}" src="${p.avatar}" alt="">`:`<span class="avatar ${small?"sm":""}">${esc((p?.nick||"?").slice(0,1).toUpperCase())}</span>`}
@@ -225,37 +300,24 @@ $("driveList").onclick=e=>{
 
 async function startHostDriveStream(v){
  if(!googleToken)return toast("Потрібна авторизація Google організатора.");
- setBufferBanner("Завантаження з Google Drive: 0%");
  try{
-  const res=await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(v.id)}?alt=media`,{
-   headers:{Authorization:"Bearer "+googleToken}
-  });
-  if(!res.ok)throw new Error(`Помилка Drive (${res.status})`);
-  const total=Number(res.headers.get("content-length"))||v.size||0;
-  let blob;
-  if(!res.body||!total){
-   blob=await res.blob();
-  }else{
-   const reader=res.body.getReader();
-   const chunks=[];let loaded=0;
-   while(true){
-    const {done,value}=await reader.read();
-    if(done)break;
-    chunks.push(value);
-    loaded+=value.byteLength;
-    setBufferBanner(`Завантаження з Google Drive: ${Math.min(99,Math.floor(loaded/total*100))}%`);
-   }
-   blob=new Blob(chunks,{type:res.headers.get("content-type")||v.mime||"video/mp4"});
-  }
-  hostFileBlob=blob;
-  hostFileMeta={id:v.id,name:v.name,type:blob.type||v.mime||"video/mp4",size:blob.size,transferId:Date.now()};
-  setPlayerBlob(hostFileBlob,hostFileMeta.name);
+  await ensureRoomWorker();
+  const response=await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(v.id)}?fields=id,name,mimeType,size`,{headers:{Authorization:"Bearer "+googleToken},cache:"no-store"});
+  const details=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(details.error?.message||`Drive metadata: ${response.status}`);
+  const size=Number(details.size||v.size);
+  if(!Number.isSafeInteger(size)||size<1)throw new Error("Drive не повернув коректний розмір відео.");
+  const driveId=details.id||v.id;
+  const media={id:`${room.code}_${driveId}`,roomCode:room.code,driveId,name:details.name||v.name,size,type:details.mimeType||v.mime||"video/mp4",blockSize:ROOM_RANGE_BLOCK_SIZE,ready:true};
+  if(roomMediaMeta?.id&&roomMediaMeta.id!==media.id)removeRoomMedia(roomMediaMeta.id);
+  await saveRoomMedia(media);roomMediaMeta=media;
+  room.video={id:media.driveId,name:media.name,size:media.size,mime:media.type,mediaKey:media.id};
+  setRoomRangeSource(media);
   setBufferBanner("");
-  broadcastVideoToAllPeers();
- }catch(err){
-  setBufferBanner("");
-  toast(err.message||"Помилка завантаження файлу.");
- }
+  await send("sync",{type:"video",video:room.video,mediaId:media.id,title:roomTitle});
+  await trackLobby();
+  toast("Drive Range готовий; файл не завантажується цілком.");
+ }catch(error){setBufferBanner("");toast(error.message||"Не вдалося підготувати Drive Range.")}
 }
 
 $("createRoomBtn").onclick=async()=>{
@@ -264,25 +326,13 @@ $("createRoomBtn").onclick=async()=>{
  hideModal("createModal");
  if(changingVideo){
   room.video={id:v.id,name:v.name};
-  send("sync",{type:"video",video:room.video,title:roomTitle});
   changingVideo=false;
-  trackLobby();
   startHostDriveStream(v);
  }else{
   await createRoom({id:v.id,name:v.name});
   startHostDriveStream(v);
  }
 };
-
-function setPlayerBlob(blob,name){
- if(currentObjectUrl)URL.revokeObjectURL(currentObjectUrl);
- currentObjectUrl=URL.createObjectURL(blob);
- player.dataset.src=currentObjectUrl;
- player.src=currentObjectUrl;
- player.load();
- $("playGate").classList.remove("hidden");
- $("roomTitle").textContent=roomTitle||name||"Перегляд";
-}
 
 function makeCode(){return Math.random().toString(36).slice(2,8).toUpperCase()}
 async function createRoom(video){if(!sb)return toast("Supabase ще не налаштований.");const code=makeCode();room={code,video};roomTitle="Спільний перегляд";isHost=true;await enterRoom();}
@@ -313,75 +363,112 @@ function createPeerConnection(remoteUid){
 
 async function hostConnectToGuest(remoteUid){
  if(!isHost)return;
+ const existing=rtcPeers.get(remoteUid);
+ if(existing&&existing.pc.connectionState!=="closed")return;
  const entry=createPeerConnection(remoteUid);
+ entry.rangeQueue=[];entry.rangeBusy=false;entry.activeRangeControllers=new Map();entry.cancelledRangeIds=new Set();
  const dc=entry.pc.createDataChannel("video-p2p",{ordered:true});
  dc.binaryType="arraybuffer";
  dc.bufferedAmountLowThreshold=LOW_BUFFERED;
  entry.dc=dc;
- dc.onopen=()=>{if(hostFileBlob&&hostFileMeta)sendFileToPeer(remoteUid)};
+ dc.onmessage=event=>{
+  if(typeof event.data!=="string")return;
+  let message;try{message=JSON.parse(event.data)}catch{return}
+  if(message.type==="range:cancel"){
+   entry.cancelledRangeIds.add(message.requestId);entry.activeRangeControllers.get(message.requestId)?.abort();
+   entry.rangeQueue=entry.rangeQueue.filter(item=>item.requestId!==message.requestId);return;
+  }
+  if(message.type!=="range:req")return;
+  entry.rangeQueue.push(message);entry.rangeQueue.sort((a,b)=>(Number(a.priority)||0)-(Number(b.priority)||0));drainPeerRangeQueue(entry);
+ };
+ dc.onclose=()=>{for(const controller of entry.activeRangeControllers.values())controller.abort();entry.rangeQueue.length=0;toast("Гість від'єднався від Range DataChannel.")};
  const offer=await entry.pc.createOffer();
  await entry.pc.setLocalDescription(offer);
  await send("webrtc",{type:"offer",to:remoteUid,from:uid,sdp:entry.pc.localDescription});
 }
 
-async function sendFileToPeer(remoteUid){
- const entry=rtcPeers.get(remoteUid);
- if(!entry||!entry.dc||entry.dc.readyState!=="open"||!hostFileBlob||!hostFileMeta)return;
- entry.cancel=false;entry.sending=true;
- const dc=entry.dc;
- const meta={...hostFileMeta,transferId:Date.now()};
- dc.send(JSON.stringify({type:"meta",...meta}));
- let offset=0;
- while(offset<hostFileBlob.size){
-  if(entry.cancel||dc.readyState!=="open")break;
-  if(dc.bufferedAmount>MAX_BUFFERED){
-   await new Promise(resolve=>{const onLow=()=>{dc.removeEventListener("bufferedamountlow",onLow);resolve()};dc.addEventListener("bufferedamountlow",onLow)});
-  }
-  const buf=await hostFileBlob.slice(offset,offset+CHUNK_SIZE).arrayBuffer();
-  try{dc.send(buf)}catch{break}
-  offset+=buf.byteLength;
+async function sendDataChannel(dc,data,signal){
+ while(dc.readyState==="open"&&dc.bufferedAmount>MAX_BUFFERED){
+  await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>finish(new Error("DataChannel backpressure timeout.")),30000);
+   const onLow=()=>finish(),onClose=()=>finish(new Error("DataChannel closed while sending.")),onAbort=()=>finish(new DOMException("Range send cancelled","AbortError"));
+   function finish(error){clearTimeout(timer);dc.removeEventListener("bufferedamountlow",onLow);dc.removeEventListener("close",onClose);signal?.removeEventListener("abort",onAbort);error?reject(error):resolve()}
+   dc.addEventListener("bufferedamountlow",onLow,{once:true});dc.addEventListener("close",onClose,{once:true});signal?.addEventListener("abort",onAbort,{once:true});
+   if(dc.bufferedAmount<=MAX_BUFFERED)onLow();
+  });
  }
- if(!entry.cancel&&dc.readyState==="open")dc.send(JSON.stringify({type:"done",transferId:meta.transferId}));
- entry.sending=false;
+ if(signal?.aborted)throw new DOMException("Range send cancelled","AbortError");
+ if(dc.readyState!=="open")throw new Error("DataChannel is not open.");
+ dc.send(data);
 }
 
-function broadcastVideoToAllPeers(){
- for(const [remoteUid,entry] of rtcPeers.entries()){
-  if(entry.dc?.readyState==="open")sendFileToPeer(remoteUid);
+function sendRangeError(dc,requestId,error){if(dc?.readyState==="open")sendDataChannel(dc,JSON.stringify({type:"range:error",requestId,name:error.name||"Error",error:error.message||String(error)})).catch(()=>{})}
+
+async function drainPeerRangeQueue(entry){
+ if(entry.rangeBusy)return;entry.rangeBusy=true;
+ try{while(entry.rangeQueue.length&&entry.dc?.readyState==="open"){
+  const message=entry.rangeQueue.shift();if(entry.cancelledRangeIds.delete(message.requestId))continue;
+  try{await servePeerRange(entry,message)}catch(error){if(error.name!=="AbortError")sendRangeError(entry.dc,message.requestId,error)}
+ }}finally{entry.rangeBusy=false;if(entry.rangeQueue.length&&entry.dc?.readyState==="open")drainPeerRangeQueue(entry)}
+}
+
+async function servePeerRange(entry,message){
+ const dc=entry.dc,media=roomMediaMeta;
+ if(entry.cancelledRangeIds.delete(message.requestId))throw new DOMException("Range request cancelled","AbortError");
+ if(!media||message.mediaId!==media.id)throw new Error("Guest requested an unknown room media id.");
+ const start=Number(message.start),end=Number(message.end),index=Number(message.index);
+ if(!Number.isSafeInteger(index)||index<0||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start!==index*media.blockSize||end!==Math.min(media.size-1,start+media.blockSize-1))throw new Error("Invalid or unaligned Range request.");
+ const controller=new AbortController();entry.activeRangeControllers.set(message.requestId,controller);
+ let bytes=null,lastError=null;
+ for(let attempt=0;attempt<3&&!bytes;attempt++){
+  try{
+   const response=await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(media.driveId)}?alt=media`,{headers:{Authorization:"Bearer "+googleToken,Range:`bytes=${start}-${end}`},cache:"no-store",signal:controller.signal});
+   const expected=`bytes ${start}-${end}/${media.size}`;
+   if(response.status!==206||response.headers.get("Content-Range")!==expected)throw new Error(`Drive Range ${response.status}: Content-Range ${response.headers.get("Content-Range")||"відсутній"}; очікував ${expected}.`);
+   const data=new Uint8Array(await response.arrayBuffer());
+   if(data.byteLength!==end-start+1)throw new Error("Drive returned a byte count different from the requested range.");
+   bytes=data;
+  }catch(error){lastError=error;if(error.name==="AbortError"){entry.activeRangeControllers.delete(message.requestId);entry.cancelledRangeIds.delete(message.requestId);throw error}}
  }
+ if(!bytes){entry.activeRangeControllers.delete(message.requestId);throw lastError||new Error("Drive Range failed after three attempts.");}
+ if(entry.cancelledRangeIds.delete(message.requestId)){entry.activeRangeControllers.delete(message.requestId);throw new DOMException("Range request cancelled","AbortError")}
+ const parts=Math.ceil(bytes.byteLength/ROOM_RANGE_PACKET_SIZE);
+ try{
+  await sendDataChannel(dc,JSON.stringify({type:"range:meta",requestId:message.requestId,mediaId:media.id,index,byteLength:bytes.byteLength,parts}),controller.signal);
+  for(let offset=0;offset<bytes.byteLength;offset+=ROOM_RANGE_PACKET_SIZE){if(controller.signal.aborted)throw new DOMException("Range request cancelled","AbortError");const packet=bytes.slice(offset,Math.min(offset+ROOM_RANGE_PACKET_SIZE,bytes.byteLength));await sendDataChannel(dc,packet.buffer,controller.signal)}
+ }finally{entry.activeRangeControllers.delete(message.requestId);entry.cancelledRangeIds.delete(message.requestId)}
 }
 
 function handleGuestDataChannel(dc){
  dc.binaryType="arraybuffer";
- let mediaSource=null, sourceBuffer=null, pending=[], streamReady=false;
- const appendNext=()=>{if(!sourceBuffer||sourceBuffer.updating||!pending.length)return;try{sourceBuffer.appendBuffer(pending.shift())}catch{}};
- const startProgressive=meta=>{
-  const mime=meta.type||"video/mp4";
-  if(!window.MediaSource||!MediaSource.isTypeSupported(mime))return false;
-  mediaSource=new MediaSource();
-  if(currentObjectUrl)URL.revokeObjectURL(currentObjectUrl);
-  currentObjectUrl=URL.createObjectURL(mediaSource);player.dataset.src=currentObjectUrl;player.src=currentObjectUrl;player.load();
-  mediaSource.addEventListener("sourceopen",()=>{try{sourceBuffer=mediaSource.addSourceBuffer(mime);if(recvState.chunks.length){pending.push(...recvState.chunks);recvState.chunks=[]}sourceBuffer.addEventListener("updateend",()=>{if(!streamReady){streamReady=true;$("playGate").classList.add("hidden")}appendNext();if(recvState.finished&&sourceBuffer&&!sourceBuffer.updating&&!pending.length&&mediaSource.readyState==="open")try{mediaSource.endOfStream()}catch{}});appendNext()}catch{}},{once:true});
-  return true;
+ dc.onmessage=event=>handleGuestRangeMessage(dc,event);
+ dc.onclose=()=>{
+  for(const [id,pending] of roomRangeRequests){clearTimeout(pending.timer);try{pending.port.postMessage({ok:false,error:"WebRTC DataChannel closed."})}catch{}roomRangeRequests.delete(id)}
  };
- dc.onmessage=e=>{
-  if(typeof e.data==="string"){
-   let msg;try{msg=JSON.parse(e.data)}catch{return}
-   if(msg.type==="meta"){
-    recvState={meta:msg,chunks:[],received:0,transferId:msg.transferId,finished:false};pending=[];streamReady=false;startProgressive(msg);setBufferBanner("Отримання відео: 0%");
-   }else if(msg.type==="done"&&recvState.meta&&msg.transferId===recvState.transferId){
-    recvState.finished=true;
-    if(sourceBuffer){appendNext();if(!sourceBuffer.updating&&!pending.length&&mediaSource?.readyState==="open")try{mediaSource.endOfStream()}catch{};setBufferBanner("")}
-    else{const blob=new Blob(recvState.chunks,{type:recvState.meta.type||"video/mp4"});recvState.chunks=[];setPlayerBlob(blob,recvState.meta.name);setBufferBanner("")}
-    room.video={id:recvState.meta.id,name:recvState.meta.name};toast("Відео отримано.");
-   }
-  }else{
-   if(!recvState.meta)return;
-   recvState.received+=e.data.byteLength;
-   if(sourceBuffer){pending.push(e.data);appendNext()}else recvState.chunks.push(e.data);
-   const pct=recvState.meta.size?Math.min(99,Math.floor(recvState.received/recvState.meta.size*100)):0;setBufferBanner(`Отримання відео: ${pct}%`);
+}
+function handleGuestRangeMessage(dc,event){
+ const data=event.data;
+ if(typeof data==="string"){
+  let message;try{message=JSON.parse(data)}catch{return}
+  if(message.type==="range:meta"){
+   if(!Number.isSafeInteger(message.byteLength)||message.byteLength<1||!Number.isSafeInteger(message.parts)||message.parts<1)return;
+   roomIncomingRange={requestId:message.requestId,mediaId:message.mediaId,index:message.index,byteLength:message.byteLength,remaining:message.parts,received:0,chunks:[]};
+  }else if(message.type==="range:error"){
+   const pending=roomRangeRequests.get(message.requestId);
+   if(pending){clearTimeout(pending.timer);roomRangeRequests.delete(message.requestId);try{pending.port.postMessage({ok:false,name:message.name,error:message.error})}catch{}}
   }
- };
+  return;
+ }
+ const incoming=roomIncomingRange;if(!incoming)return;
+ const pending=roomRangeRequests.get(incoming.requestId);if(!pending)return;
+ if(!(data instanceof ArrayBuffer)||data.byteLength>ROOM_RANGE_PACKET_SIZE){clearTimeout(pending.timer);roomRangeRequests.delete(incoming.requestId);pending.port.postMessage({ok:false,error:"Invalid DataChannel range packet."});roomIncomingRange=null;return}
+ incoming.chunks.push(data);incoming.received+=data.byteLength;incoming.remaining--;
+ if(incoming.received>incoming.byteLength||incoming.remaining<0){clearTimeout(pending.timer);roomRangeRequests.delete(incoming.requestId);pending.port.postMessage({ok:false,error:"Oversized DataChannel range response."});roomIncomingRange=null;return}
+ if(incoming.remaining>0)return;
+ roomIncomingRange=null;
+ if(incoming.received!==incoming.byteLength){clearTimeout(pending.timer);roomRangeRequests.delete(incoming.requestId);pending.port.postMessage({ok:false,error:"Incomplete DataChannel range response."});return}
+ const joined=new Uint8Array(incoming.byteLength);let offset=0;for(const chunk of incoming.chunks){joined.set(new Uint8Array(chunk),offset);offset+=chunk.byteLength}
+ clearTimeout(pending.timer);roomRangeRequests.delete(incoming.requestId);pending.port.postMessage({ok:true,bytes:joined.buffer},[joined.buffer]);
 }
 async function handleWebRTC(p){
  if(!p||p.to!==uid)return;
@@ -417,8 +504,7 @@ async function enterRoom(){
  roomChannel.subscribe(async status=>{
   if(status==="SUBSCRIBED"){
    await trackRoom();
-   if(isHost&&hostFileBlob)setPlayerBlob(hostFileBlob,room.video.name);
-   else if(!isHost){
+   if(!isHost){
     await send("state_request",{uid});
     setBufferBanner("Очікування P2P-з'єднання з організатором…");
     const hostPeer=presenceList(roomChannel).find(p=>p.host&&p.uid!==uid);
@@ -433,14 +519,17 @@ async function trackRoom(){if(roomChannel)await roomChannel.track({...myProfile(
 async function send(event,payload){if(roomChannel)await roomChannel.send({type:"broadcast",event,payload:event==="sync"?{...payload,sender:uid}:payload})}
 async function leaveRoom(){
  closeAllPeers();
+ const oldMediaId=roomMediaMeta?.id;
+ for(const [requestId,pending] of roomRangeRequests){clearTimeout(pending.timer);try{pending.port.postMessage({ok:false,error:"Room was closed."})}catch{}roomRangeRequests.delete(requestId)}
+ if(oldMediaId)removeRoomMedia(oldMediaId);
+ roomMediaMeta=null;roomIncomingRange=null;
  if(roomChannel){await roomChannel.untrack();await sb.removeChannel(roomChannel);roomChannel=null}
- room=null;isHost=false;hostFileBlob=null;hostFileMeta=null;setBufferBanner("");
- if(currentObjectUrl){URL.revokeObjectURL(currentObjectUrl);currentObjectUrl=null}
+ room=null;isHost=false;setBufferBanner("");
  player.pause();player.removeAttribute("src");delete player.dataset.src;hideModal("resumeModal");player.load();
  $("room").classList.add("hidden");$("home").classList.remove("hidden");if(lobby)await trackLobby();
 }
 $("leaveRoom").onclick=leaveRoom;
-$("changeVideo").onclick=()=>{changingVideo=true;selectedVideo=null;$("createRoomBtn").disabled=true;$("driveList").innerHTML="";$("googleStatus").textContent="";showModal("createModal")};
+$("changeVideo").onclick=()=>{if(!isHost)return toast("Приватне Drive-відео може вибрати організатор.");changingVideo=true;selectedVideo=null;$("createRoomBtn").disabled=true;$("driveList").innerHTML="";$("googleStatus").textContent="";showModal("createModal")};
 async function joinRoom(code){
  code=String(code||"").trim().toUpperCase();if(!/^[A-Z0-9]{4,8}$/.test(code))return toast("Перевір код кімнати.");
  if(!sb)return toast("Supabase ще не налаштований.");
@@ -455,7 +544,8 @@ setInterval(()=>{if(isHost&&roomChannel)send("sync",{type:"tick",time:player.cur
 player.addEventListener("error",()=>{if(player.getAttribute("src"))toast("Відео не відкривається. Перевірте формат (MP4).")});
 function handleSync(p){
  if(!p||p.sender===uid)return;
- if(p.type==="state"||p.type==="tick"){if(p.title){roomTitle=p.title;$("roomTitle").textContent=roomTitle}follow(p);return}
+ if(p.type==="state"){if(p.title){roomTitle=p.title;$("roomTitle").textContent=roomTitle}if(!isHost&&p.video)configureGuestRangeMedia(p.video).then(()=>follow(p)).catch(error=>toast(error.message));else follow(p);return}
+ if(p.type==="tick"){follow(p);return}
  if(p.type==="play"||p.type==="pause"||p.type==="seek"){
   const target=Number(p.time)||0;
   if(Math.abs((player.currentTime||0)-target)>1.5){suppress=true;try{player.currentTime=target}catch{}setTimeout(()=>suppress=false,350)}
@@ -465,7 +555,7 @@ function handleSync(p){
  if(p.type==="buffer"){$("bufferBanner").textContent=p.active?`${p.nick||"Учасник"} підвантажує…`:"";$("bufferBanner").classList.toggle("hidden",!p.active)}
  if(p.type==="force")syncTo(p.time);
  if(p.type==="title"){roomTitle=p.title;$("roomTitle").textContent=roomTitle}
- if(p.type==="video"){room.video=p.video;roomTitle=p.title||roomTitle;$("roomTitle").textContent=roomTitle;$("playGate").classList.remove("hidden")}
+ if(p.type==="video"){room.video=p.video;roomTitle=p.title||roomTitle;$("roomTitle").textContent=roomTitle;if(!isHost)configureGuestRangeMedia(p.video).catch(error=>toast(error.message))}
 }
 function handleChat(p){if(!p)return;if(p.type==="new"){messages.push(p.message);renderMessages()}if(p.type==="edit"){const m=messages.find(x=>x.id===p.id);if(m){m.text=p.text;renderMessages()}}}
 function renderMessages(){
@@ -497,7 +587,8 @@ $("fullscreen").onclick=()=>{const el=$("videoWrap");if(document.fullscreenEleme
 function showControls(){ $("videoWrap").classList.remove("controls-hidden");clearTimeout(controlsTimer);controlsTimer=setTimeout(()=>$("videoWrap").classList.add("controls-hidden"),3500)}
 $("videoWrap").addEventListener("mousemove",showControls);$("videoWrap").addEventListener("touchstart",showControls,{passive:true});showControls();
 document.addEventListener("keydown",e=>{if($("room").classList.contains("hidden")||/INPUT|TEXTAREA/.test(document.activeElement.tagName)||$("profileModal").classList.contains("hidden")===false)return;if(e.key.toLowerCase()==="f")return $("fullscreen").click();if(e.code==="Space"){e.preventDefault();$("playPause").click()}if(e.key==="ArrowLeft"){player.currentTime=Math.max(0,player.currentTime-10)}if(e.key==="ArrowRight"){player.currentTime=Math.min(player.duration||Infinity,player.currentTime+10)}});
-window.addEventListener("beforeunload",()=>{closeAllPeers();if(roomChannel)roomChannel.untrack();if(lobby)lobby.untrack()});
+window.addEventListener("beforeunload",()=>{closeAllPeers();if(roomMediaMeta)removeRoomMedia(roomMediaMeta.id);if(roomChannel)roomChannel.untrack();if(lobby)lobby.untrack()});
+ensureRoomWorker().catch(error=>console.warn("Room Range unavailable:",error.message));
 const invite=new URLSearchParams(location.search).get("room");if(invite){setTimeout(()=>joinRoom(invite),500)}
 })();
 </script>
