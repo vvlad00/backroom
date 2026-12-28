@@ -235,11 +235,19 @@ async function fetchDriveRangeBytes(driveId,size,start,end,signal){
     err.name="NotFoundError";throw err;
    }
    const expected=`bytes ${start}-${end}/${size}`;
-   if(response.status!==206||response.headers.get("Content-Range")!==expected){
-    throw new Error(`Drive Range відповів ${response.status}, Content-Range=${response.headers.get("Content-Range")||"відсутній"}, очікував ${expected}.`);
+   if(response.status!==206){
+    throw new Error(`Drive Range відповів ${response.status} замість 206 для ${expected}.`);
+   }
+   // Content-Range may be hidden by the browser when Google's CORS response
+   // does not expose that header. A 206 plus the exact requested byte count
+   // is still usable; if the header is visible, validate it strictly.
+   const contentRange=response.headers.get("Content-Range");
+   if(contentRange&&contentRange!==expected){
+    throw new Error(`Drive повернув Content-Range=${contentRange}, очікував ${expected}.`);
    }
    const bytes=await response.arrayBuffer();
-   if(bytes.byteLength!==end-start+1)throw new Error(`Drive повернув ${bytes.byteLength} байт замість ${end-start+1}.`);
+   const expectedLength=end-start+1;
+   if(bytes.byteLength!==expectedLength)throw new Error(`Drive повернув ${bytes.byteLength} байт замість ${expectedLength} для ${expected}.`);
    return bytes;
   }catch(error){
    lastError=error;
